@@ -1,12 +1,15 @@
 import Sortable from '/vendor/sortable/sortable.esm.js';
-import {h, toast, YAML} from './lib.js';
-import {loadFile, reviewAndSave, updateDirty} from './store.js';
+import {h, promptBox, toast, YAML} from './lib.js';
+import {loadFile, reviewAndSave, store, updateDirty} from './store.js';
 
 const settingsName = 'settings.yaml';
 const serviceSources = [['services.yaml', 'Services'], ['bookmarks.yaml', 'Bookmarks']];
 
 export async function renderLayout(root) {
-  const [file, ...sources] = await Promise.all([loadFile(settingsName), ...serviceSources.map(([name]) => loadFile(name))]);
+  const [file, ...sources] = await Promise.all([
+    loadFile(settingsName, !store.files[settingsName]?.dirty),
+    ...serviceSources.map(([name]) => loadFile(name)),
+  ]);
   if (file.dirty && file.draft == null) {
     root.replaceChildren(h('p', {class: 'banner'}, 'Save or discard your pending Appearance changes before editing the layout.'));
     return;
@@ -23,7 +26,8 @@ export async function renderLayout(root) {
     return;
   }
 
-  const tabOptions = h('datalist', {id: 'layout-tab-options'});
+  const tabSelects = new Map();
+  let tabs = [];
   const list = h('div', {class: 'list layout-groups'});
   const save = h('button', {type: 'button', onclick: async () => {
     if (await reviewAndSave(settingsName)) renderLayout(root);
@@ -40,11 +44,16 @@ export async function renderLayout(root) {
     updateDirty();
   };
   const updateTabOptions = () => {
-    const tabs = layoutEntries(getLayout(doc)).map(({pair}) => {
-      const options = pair.value;
-      return YAML.isMap(options) ? options.get('tab') : undefined;
-    }).filter(value => typeof value === 'string' && value);
-    tabOptions.replaceChildren(...[...new Set(tabs)].map(value => h('option', {value})));
+    const assignments = new Map(layoutEntries(getLayout(doc)).map(({name, pair}) => [
+      name, YAML.isMap(pair.value) ? pair.value.get('tab') : undefined,
+    ]));
+    tabs = [...new Set([...assignments.values()].filter(value => typeof value === 'string' && value))];
+    for (const [name, select] of tabSelects) {
+      select.replaceChildren(h('option', {}, 'All tabs'),
+        ...tabs.map(value => h('option', {}, value)),
+        h('option', {}, 'Add new…'));
+      select.selectedIndex = tabs.indexOf(assignments.get(name)) + 1;
+    }
   };
   const commit = transform => {
     try {
@@ -82,11 +91,23 @@ export async function renderLayout(root) {
     const options = existing.get(group.name);
     const readOption = option => YAML.isMap(options) ? options.get(option) : undefined;
     const setOption = (option, value) => commit(next => setGroupOption(next, groups, group.name, option, value));
-    const tab = h('input', {
-      type: 'text', list: tabOptions.id, placeholder: 'All tabs', value: readOption('tab') ?? '',
-      oninput: event => setOption('tab', event.target.value.trim() || undefined),
-      onchange: updateTabOptions,
+    const tab = h('select', {
+      onchange: async event => {
+        const select = event.currentTarget;
+        const index = select.selectedIndex;
+        if (index === tabs.length + 1) {
+          updateTabOptions();
+          const name = await promptBox('Add tab', 'Tab name');
+          if (!name) return;
+          setOption('tab', name);
+          select.focus();
+        } else {
+          setOption('tab', tabs[index - 1]);
+        }
+        updateTabOptions();
+      },
     });
+    if (isEditableGroup(options)) tabSelects.set(group.name, tab);
     const columns = h('input', {
       type: 'number', min: 1, step: 1, placeholder: 'Default', value: readOption('columns') ?? '',
       oninput: event => {
@@ -127,11 +148,10 @@ export async function renderLayout(root) {
 
   root.replaceChildren(
     h('div', {class: 'toolbar'}, h('h2', {}, 'Dashboard layout'), h('span', {class: 'spacer'}), reset, save),
-    h('p', {class: 'muted'}, 'Drag groups to set their order. Enter a tab name to place a group on that tab. A blank tab shows the group on every tab.'),
+    h('p', {class: 'muted'}, 'Drag groups to set their order. Choose All tabs to show a group on every tab.'),
     ...sources.flatMap((source, index) => source.errors?.length
       ? [h('p', {class: 'banner'}, serviceSources[index][0] + ' has YAML errors. Groups from that file could not be read.')]
       : []),
-    tabOptions,
     groups.length ? list : h('p', {class: 'muted'}, 'Add a group in Services or Bookmarks to arrange it here.'));
   updateToolbar();
   updateTabOptions();
