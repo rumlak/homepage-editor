@@ -2,6 +2,7 @@
 import Sortable from '/vendor/sortable/sortable.esm.js';
 import {h, api, modal, toast, confirmBox, markdown, renderDiff, clone, firstKey, YAML} from './lib.js';
 import {store, loadFile, markDirty, discard, reviewAndSave, updateDirty} from './store.js';
+import {renderLayout} from './layout.js';
 
 // ---- Info widgets (widgets.yaml): a list of {type: options} ---------------------------------
 export async function renderInfoWidgets(root) {
@@ -74,7 +75,33 @@ function summarize(opts) {
 
 // ---- Settings explorer: every documented option, with "use this example" -------------------
 let settingsSection = null;
+let settingsMode = 'layout';
 export async function renderSettings(root) {
+  const content = h('div');
+  const draw = async mode => {
+    settingsMode = mode;
+    for (const button of navigation.children) {
+      const active = button.dataset.mode === mode;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+    const pane = h('div');
+    content.replaceChildren(pane);
+    try {
+      if (mode === 'layout') await renderLayout(pane);
+      else await renderSettingsYaml(pane);
+    } catch (error) {
+      pane.textContent = 'Could not load settings. ' + error.message;
+    }
+  };
+  const navigation = h('div', {class: 'tabs2', role: 'group', 'aria-label': 'Settings views'},
+    h('button', {type: 'button', 'data-mode': 'layout', onclick: () => draw('layout')}, 'Layout'),
+    h('button', {type: 'button', 'data-mode': 'yaml', onclick: () => draw('yaml')}, 'YAML & docs'));
+  root.replaceChildren(navigation, content);
+  await draw(settingsMode);
+}
+
+async function renderSettingsYaml(root) {
   const name = 'settings.yaml';
   const file = await loadFile(name);
   if (file.dirty && file.draft == null) {
@@ -90,9 +117,9 @@ export async function renderSettings(root) {
   };
   validate();
   const saveBtn = h('button', {onclick: async () => {
-    if (await reviewAndSave(name, {text: ta.value})) { file.draft = store.files[name].text; renderSettings(root); }
+    if (await reviewAndSave(name, {text: ta.value})) { file.draft = store.files[name].text; renderSettingsYaml(root); }
   }}, 'Review & Save');
-  const resetBtn = h('button', {class: 'ghost', onclick: () => { file.draft = file.text; file.dirty = false; renderSettings(root); }}, 'Discard changes');
+  const resetBtn = h('button', {class: 'ghost', onclick: () => { file.draft = file.text; file.dirty = false; renderSettingsYaml(root); }}, 'Discard changes');
   const updateButtons = () => { saveBtn.disabled = ta.value === file.text; resetBtn.hidden = ta.value === file.text; markDirtyNote(); };
   updateButtons();
 
