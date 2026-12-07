@@ -179,3 +179,12 @@ input[type=range] { padding: 0; accent-color: var(--accent); }
 @media (max-width: 900px) { .appearance { grid-template-columns: 1fr; } .mock-wrap { position: static; } }
 
 .req { color: var(--warn); }
+
+/* Visual dashboard layout */
+.layout-groups .layout-group { min-width: 0; }
+.layout-group-head strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.layout-group-head .muted { font-size: 12px; }
+.layout-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 10px; }
+.layout-fields label { margin: 0; min-width: 0; }
+.layout-fields input,
+.layout-fields select { display: block; width: 100%; margin-top: 4px; }
